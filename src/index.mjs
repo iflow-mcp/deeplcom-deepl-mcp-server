@@ -38,7 +38,7 @@ const formalityTypes = /** @type {const} */ (['less', 'more', 'default', 'prefer
  * Class to handle a list of languages and associated ISO-639 codes.
  * We normalize all language codes to lowercase
  * so that lowercase/uppercase differences don't inspire mistakes.
- * 
+ *
  * @property {Array<{name: string, code: string}>} list
  * @property {string} codesList - Comma-separated list of all language codes
  */
@@ -50,7 +50,7 @@ class LanguagesList {
     "zh": "zh-Hans"
   }
 
-  constructor(list, direction = null) {    
+  constructor(list, direction = null) {
     this.list = list;
     this.codesList = list.map(lang => lang.code).join(', ');
     this.direction = direction;
@@ -71,13 +71,13 @@ class LanguagesList {
   /**
    * Given an ISO-639 language code, throw an error if it's not in our codes list
    * @param {string} code
-   * 
+   *
    * At present, our client libraries don't accept two-letter language codes for target_lang
    * for cases where we support _locales_ - a language code plus country code, like "en-US".
    * For example, if you specify `target_lang="en"`, you'll get an error. We want "en-US" or "en-UK".
    * But in this server we don't want to reject such `target_lang`'s, because AI clients
    * often want to send them.
-   * 
+   *
    * So we're changing the `validate()` method to `normalize()`. We will still throw an error if
    * we're passed an invalid code. But if we're passed a code that requires a country code as well,
    * like "pt", we'll return the default, like "pt-BR".
@@ -100,8 +100,23 @@ class LanguagesList {
   }
 }
 
-const sourceLanguages = await LanguagesList.create('source');
-const targetLanguages = await LanguagesList.create('target');
+// Delay language list initialization until first use
+let sourceLanguages = null;
+let targetLanguages = null;
+
+async function getSourceLanguagesInstance() {
+  if (!sourceLanguages) {
+    sourceLanguages = await LanguagesList.create('source');
+  }
+  return sourceLanguages;
+}
+
+async function getTargetLanguagesInstance() {
+  if (!targetLanguages) {
+    targetLanguages = await LanguagesList.create('target');
+  }
+  return targetLanguages;
+}
 
 /*--------------------------------------------------------------------
  *  Create MCP server
@@ -216,7 +231,8 @@ server.tool(
 
 async function getSourceLanguages() {
   try {
-    return mcpContentifyText(sourceLanguages.list.map(JSON.stringify)); 
+    const langs = await getSourceLanguagesInstance();
+    return mcpContentifyText(langs.list.map(JSON.stringify));
   } catch (error) {
     throw new Error(`Failed to get source languages: ${error.message}`);
   }
@@ -224,7 +240,8 @@ async function getSourceLanguages() {
 
 async function getTargetLanguages() {
   try {
-    return mcpContentifyText(targetLanguages.list.map(JSON.stringify));
+    const langs = await getTargetLanguagesInstance();
+    return mcpContentifyText(langs.list.map(JSON.stringify));
   } catch (error) {
     throw new Error(`Failed to get target languages: ${error.message}`);
   }
@@ -242,11 +259,14 @@ async function translateText ({
   splitSentences,
   customInstructions,
 }) {
+  const srcLangs = await getSourceLanguagesInstance();
+  const tgtLangs = await getTargetLanguagesInstance();
+
   if (sourceLangCode) {
-    sourceLanguages.normalize(sourceLangCode);
+    srcLangs.normalize(sourceLangCode);
   }
 
-  targetLangCode = targetLanguages.normalize(targetLangCode);
+  targetLangCode = tgtLangs.normalize(targetLangCode);
 
   try {
     const options = { formality };
@@ -301,11 +321,14 @@ async function getWritingTones() {
 }
 
 async function translateDocument ({ inputFile, outputFile, sourceLangCode, targetLangCode, formality, glossaryId }) {
+  const srcLangs = await getSourceLanguagesInstance();
+  const tgtLangs = await getTargetLanguagesInstance();
+
   if (sourceLangCode) {
-    sourceLanguages.normalize(sourceLangCode);
+    srcLangs.normalize(sourceLangCode);
   }
-  
-  targetLangCode = targetLanguages.normalize(targetLangCode);
+
+  targetLangCode = tgtLangs.normalize(targetLangCode);
 
   // Generate output file name if not provided
   if (!outputFile) {
